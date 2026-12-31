@@ -50,6 +50,7 @@ class _NetworkProfileData extends NetworkProfileData {
   NetworkProfileResponseData get response => _response;
 
   void sendDataToProfiler() {
+    NetworkProfiler.instance.profileData(this);
     notifyListeners();
   }
 
@@ -61,6 +62,7 @@ class _NetworkProfileData extends NetworkProfileData {
   void finishRequest({required HttpClientRequest request}) {
     _request.requestInProgress = false;
     _request.requestEndedAt = DateTime.now();
+    _request._httpHeaders = request.headers;
     _request._headers = _formatHeaders(request.headers);
     _request._connectionInfo = _formatConnectionInfo(request.connectionInfo);
     _request.contentLength = request.contentLength;
@@ -81,6 +83,7 @@ class _NetworkProfileData extends NetworkProfileData {
   }
 
   void startResponse({required HttpClientResponse response}) {
+    _response._httpHeaders = response.headers;
     _response._headers = _formatHeaders(response.headers);
     _response._connectionInfo = _formatConnectionInfo(response.connectionInfo);
     _response.contentLength = response.contentLength;
@@ -161,6 +164,7 @@ class _NetworkProfileRequestData extends NetworkProfileRequestData {
   @override
   bool requestInProgress = true;
 
+  HttpHeaders? _httpHeaders;
   Map<String, List<String>>? _headers;
   Map<dynamic, dynamic>? _connectionInfo;
 
@@ -182,6 +186,9 @@ class _NetworkProfileRequestData extends NetworkProfileRequestData {
   String? error;
 
   final List<int> _requestBody = [];
+
+  @override
+  HttpHeaders? get httpHeaders => _httpHeaders;
 
   @override
   Map<String, List<String>>? get headers =>
@@ -217,6 +224,7 @@ class _NetworkProfileResponseData extends NetworkProfileResponseData {
   @override
   bool? responseInProgress;
 
+  HttpHeaders? _httpHeaders;
   Map<String, List<String>>? _headers;
   Map<dynamic, dynamic>? _connectionInfo;
 
@@ -243,6 +251,9 @@ class _NetworkProfileResponseData extends NetworkProfileResponseData {
   String? error;
 
   final List<int> _responseBody = [];
+
+  @override
+  HttpHeaders? get httpHeaders => _httpHeaders;
 
   @override
   Map<String, List<String>>? get headers =>

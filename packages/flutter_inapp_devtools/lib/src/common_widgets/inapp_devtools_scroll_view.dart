@@ -41,13 +41,13 @@ class _ListModel<E> {
 
   E itemAt(int index) => _items[_items.length - index - 1];
 
-  /// Removes every item from the list and animated list.
-  void removeAll({
-    required AnimatedRemovedItemBuilder removedItemBuilder,
-    Duration duration = Duration.zero,
-  }) {
-    _animatedList?.removeAllItems(removedItemBuilder, duration: duration);
-    _items.clear();
+  /// Whether [data] starts with the current items, so it only adds new ones.
+  bool isPrefixOf(List<E> data) {
+    if (data.length < _items.length) return false;
+    for (var i = 0; i < _items.length; i++) {
+      if (data[i] != _items[i]) return false;
+    }
+    return true;
   }
 }
 
@@ -107,8 +107,8 @@ class InAppDevToolsScrollView<E> extends StatefulWidget {
 class _InAppDevToolsScrollViewState<E>
     extends State<InAppDevToolsScrollView<E>> {
   final _scrollController = ScrollController();
-  final _animatedListKey = GlobalKey<SliverAnimatedListState>();
-  late final _ListModel<E> _list;
+  GlobalKey<SliverAnimatedListState> _animatedListKey = GlobalKey();
+  late _ListModel<E> _list;
   StreamSubscription<List<E>>? _itemsSubscription;
   _AnimateType _animateType = _AnimateType.size;
 
@@ -163,13 +163,22 @@ class _InAppDevToolsScrollViewState<E>
     }
     Future.microtask(() => widget.onHiddenItemsCountChanged?.call(0));
     _animateType = animateType;
-    if (data.length < _list.length) {
-      _list.removeAll(removedItemBuilder: (context, animation) => SizedBox());
-      return;
-    }
-    if (data.length > _list.length) {
+    if (!_list.isPrefixOf(data)) {
+      // Items were removed or, in a filtered list, started matching out of order.
+      _replaceItems(data);
+    } else if (data.length > _list.length) {
       _appendItems(data.sublist(_list.length));
+    } else {
+      setState(() {});
     }
+  }
+
+  /// Rebuilds the list from [items] without animating.
+  void _replaceItems(List<E> items) {
+    setState(() {
+      _animatedListKey = GlobalKey();
+      _list = _ListModel<E>(listKey: _animatedListKey, initialItems: items);
+    });
   }
 
   void _appendItems(List<E> items) {

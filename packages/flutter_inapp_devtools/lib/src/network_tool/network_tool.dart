@@ -10,6 +10,7 @@ import '../inapp_devtool/theme.dart';
 import '../inapp_devtool/utils.dart';
 import 'data_preview.dart';
 import 'iad_clients/iad_http_client.dart';
+import 'network_filter_bar.dart';
 import 'network_profile_data.dart';
 import 'network_profiler.dart';
 import 'network_request_filter.dart';
@@ -24,7 +25,8 @@ const _kRequestRowHeight = 36.0;
 ///   preview is used when none match. Implement [DataPreviewExtension] for
 ///   custom content types.
 ///
-/// * [networkRequestFilters] - Control which requests appear in the NetworkTool ListView.
+/// * [initialFilters] - Filters offered in addition to the built-in content type
+///   filters. A request is listed only when it matches every selected filter.
 ///
 /// ## HttpOverrides
 ///
@@ -44,7 +46,7 @@ const _kRequestRowHeight = 36.0;
 ///         IadImageDataPreview(),
 ///         IadHtmlDataPreview(),
 ///       ],
-///       networkRequestFilters: [
+///       initialFilters: [
 ///         NetworkProfileDataFilter.excludeDomains({'localhost'}),
 ///       ],
 ///     ),
@@ -64,14 +66,18 @@ class NetworkTool extends StatefulWidget with InAppDevToolsItem {
   const NetworkTool({
     super.key,
     this.dataPreviewExtensions = const [],
-    this.networkRequestFilters = const [],
+    this.initialFilters = const [],
   });
 
   /// Preview plugins for request/response body tabs in the detail view.
   final List<DataPreviewExtension> dataPreviewExtensions;
 
-  /// Filters applied to the request list; all requests are shown when it's empty.
-  final List<NetworkProfileDataFilter> networkRequestFilters;
+  /// Filters offered in addition to the built-in content type filters.
+  ///
+  /// Those with [NetworkProfileDataFilter.enabled] are selected initially; after
+  /// that the user's choice is kept. A filter with the same group and label as a
+  /// built-in one replaces it.
+  final List<NetworkProfileDataFilter> initialFilters;
 
   @override
   String get label => 'Network';
@@ -98,16 +104,55 @@ class NetworkTool extends StatefulWidget with InAppDevToolsItem {
 
 class _NetworkToolState extends State<NetworkTool>
     with PlayPauseBuilderMixin<NetworkTool> {
+  bool showFiltersControls = false;
   final HeroController _heroController = HeroController();
   late ToolStateNotifier _toolStateNotifier;
   NetworkProfileData? _selectedProfileData;
+  late NetworkFilterSelection _filterSelection;
+  bool _hasRestoredState = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _filterSelection = NetworkFilterSelection.initial(_availableFilters);
+  }
+
+  List<NetworkProfileDataFilter> get _availableFilters => [
+    ...defaultNetworkFilters,
+    ...widget.initialFilters,
+  ];
+
+  void _onFilterToggled(NetworkProfileDataFilter filter) {
+    setState(() {
+      _filterSelection = _filterSelection.toggle(filter);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant NetworkTool oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selection = _filterSelection.withFilters(_availableFilters);
+    // Host rebuilds usually pass equivalent filters in a new list. Keeping the
+    // selection then avoids resetting the request list.
+    if (!selection.hasSameFilters(_filterSelection)) {
+      _filterSelection = selection;
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _toolStateNotifier = InAppDevTools.toolStateNotifier(context);
-    final networkState = _toolStateNotifier.get<_NetworkToolState>() ?? this;
-    _selectedProfileData = networkState._selectedProfileData;
+    // Restore once; later dependency changes must not undo newer choices.
+    if (_hasRestoredState) return;
+    _hasRestoredState = true;
+    if (_toolStateNotifier.get<_NetworkToolState>() case final savedState?) {
+      _selectedProfileData = savedState._selectedProfileData;
+      showFiltersControls = savedState.showFiltersControls;
+      _filterSelection = savedState._filterSelection.withFilters(
+        _availableFilters,
+      );
+    }
   }
 
   @override
@@ -122,6 +167,20 @@ class _NetworkToolState extends State<NetworkTool>
     return InAppDevToolsScaffold(
       appBar: InAppDevToolsAppBar(
         customActions: [
+          IconButton(
+            tooltip: showFiltersControls ? 'Hide filters' : 'Show filters',
+            onPressed: () {
+              setState(() {
+                showFiltersControls = !showFiltersControls;
+              });
+            },
+            icon: Badge(
+              isLabelVisible: _filterSelection.hasSelection,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: Icon(Icons.filter_list),
+            ),
+          ),
           IconButton(
             tooltip: 'Delete network logs',
             onPressed: () {
@@ -143,7 +202,9 @@ class _NetworkToolState extends State<NetworkTool>
             //Requests list page
             MaterialPage(
               child: _NetworkRequestListView(
-                requestFilters: widget.networkRequestFilters,
+                filterSelection: _filterSelection,
+                onFilterToggled: _onFilterToggled,
+                showFilterControls: showFiltersControls,
                 isPaused: isPaused,
                 onHiddenItemsCountChanged: setHiddenItemsCount,
                 onItemTap: (data) {
@@ -187,12 +248,16 @@ class _NetworkToolState extends State<NetworkTool>
 class _NetworkRequestListView extends StatefulWidget {
   const _NetworkRequestListView({
     required this.onItemTap,
-    required this.requestFilters,
+    required this.filterSelection,
     required this.isPaused,
     required this.onHiddenItemsCountChanged,
+    required this.onFilterToggled,
+    this.showFilterControls = false,
   });
+  final bool showFilterControls;
   final void Function(NetworkProfileData) onItemTap;
-  final List<NetworkProfileDataFilter> requestFilters;
+  final NetworkFilterSelection filterSelection;
+  final ValueChanged<NetworkProfileDataFilter> onFilterToggled;
   final bool isPaused;
   final ValueChanged<int> onHiddenItemsCountChanged;
   @override
@@ -212,12 +277,7 @@ class __NetworkRequestListViewState extends State<_NetworkRequestListView> {
   }
 
   List<NetworkProfileData> _filterProfileData(List<NetworkProfileData> data) {
-    return data
-        .where(
-          (request) =>
-              widget.requestFilters.every((filter) => filter.matches(request)),
-        )
-        .toList();
+    return data.where(widget.filterSelection.matches).toList();
   }
 
   List<NetworkProfileData> _getItems() {
@@ -226,33 +286,39 @@ class __NetworkRequestListViewState extends State<_NetworkRequestListView> {
 
   @override
   Widget build(BuildContext context) {
-    return InAppDevToolsScrollView<NetworkProfileData>(
-      key: ObjectKey(widget.requestFilters),
-      getItems: _getItems,
-      pause: !widget.isPaused,
-      onHiddenItemsCountChanged: widget.onHiddenItemsCountChanged,
-      itemsStream: _filteredStream,
-      itemBuilder: (context, data) {
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: Color.fromARGB(255, 37, 37, 37),
-                width: 1,
-              ),
-            ),
+    return Column(
+      children: [
+        if (widget.showFilterControls)
+          NetworkFilterBar(
+            selection: widget.filterSelection,
+            onToggle: widget.onFilterToggled,
           ),
-          child: ListenableBuilder(
-            listenable: data.item,
-            builder: (context, child) {
-              return _NetworkProfileHeaderWidget(
-                profileData: data.item,
-                onTap: () => widget.onItemTap(data.item),
+        Expanded(
+          child: InAppDevToolsScrollView<NetworkProfileData>(
+            key: ObjectKey(widget.filterSelection),
+            getItems: _getItems,
+            pause: !widget.isPaused,
+            onHiddenItemsCountChanged: widget.onHiddenItemsCountChanged,
+            itemsStream: _filteredStream,
+            itemBuilder: (context, data) {
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: Color.fromARGB(255, 37, 37, 37),
+                      width: 1,
+                    ),
+                  ),
+                ),
+                child: _NetworkProfileHeaderWidget(
+                  profileData: data.item,
+                  onTap: () => widget.onItemTap(data.item),
+                ),
               );
             },
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -612,7 +678,6 @@ class _NetworkProfileBodyWidgetState extends State<_NetworkProfileBodyWidget>
 
   @override
   Widget build(BuildContext context) {
-    TypeError;
     final t = InAppDevToolsTheme.of(context);
 
     final tabbar = TabBar(
