@@ -1,3 +1,6 @@
+## 0.3.0
+* Performance improvements
+
 ## 0.2.0
 * Added copyContentCallback parameter to PrettyJson widget to allow customizing the copy content behavior
 

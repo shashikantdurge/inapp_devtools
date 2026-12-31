@@ -1,6 +1,6 @@
 name: flutter_pretty_json
 description: "A Flutter widget for rendering JSON as an expandable tree with syntax highlighting."
-version: 0.2.0
+version: 0.3.0
 repository: https://github.com/shashikantdurge/inapp_devtools/tree/master/packages/flutter_pretty_json
 
 environment:
@@ -10,7 +10,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  two_dimensional_scrollables: ^0.5.2
 
 dev_dependencies:
   flutter_test:
