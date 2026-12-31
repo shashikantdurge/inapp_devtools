@@ -10,24 +10,9 @@ const _contentTypeGroup = 'Content-Type';
 
 /// Filters available in every NetworkTool. All of them start deselected.
 final List<NetworkProfileDataFilter> defaultNetworkFilters = List.unmodifiable([
-  NetworkProfileDataFilter.custom(
-    label: 'Text',
-    group: _contentTypeGroup,
-    enabled: false,
-    predicate: (data) => _contentCategoryOf(data) == _ContentCategory.text,
-  ),
-  NetworkProfileDataFilter.custom(
-    label: 'Media',
-    group: _contentTypeGroup,
-    enabled: false,
-    predicate: (data) => _contentCategoryOf(data) == _ContentCategory.media,
-  ),
-  NetworkProfileDataFilter.custom(
-    label: 'Others',
-    group: _contentTypeGroup,
-    enabled: false,
-    predicate: (data) => _contentCategoryOf(data) == _ContentCategory.others,
-  ),
+  NetworkProfileDataFilter.contentTypeText(enabled: false),
+  NetworkProfileDataFilter.contentTypeMedia(enabled: false),
+  NetworkProfileDataFilter.contentTypeOthers(enabled: false),
 ]);
 
 enum _ContentCategory { text, media, others }
@@ -92,6 +77,31 @@ final class NetworkProfileDataFilter {
     this.enabled = true,
     String? group,
   }) : group = (group?.isEmpty ?? true) ? null : group;
+
+  factory NetworkProfileDataFilter.contentTypeText({bool enabled = true}) =>
+      NetworkProfileDataFilter.custom(
+        label: 'Text',
+        group: _contentTypeGroup,
+        enabled: enabled,
+        predicate: (data) => _contentCategoryOf(data) == _ContentCategory.text,
+      );
+
+  factory NetworkProfileDataFilter.contentTypeMedia({bool enabled = true}) =>
+      NetworkProfileDataFilter.custom(
+        label: 'Media',
+        group: _contentTypeGroup,
+        enabled: enabled,
+        predicate: (data) => _contentCategoryOf(data) == _ContentCategory.media,
+      );
+
+  factory NetworkProfileDataFilter.contentTypeOthers({bool enabled = true}) =>
+      NetworkProfileDataFilter.custom(
+        label: 'Others',
+        group: _contentTypeGroup,
+        enabled: enabled,
+        predicate: (data) =>
+            _contentCategoryOf(data) == _ContentCategory.others,
+      );
 
   /// Lists only the requests sent to [domains].
   factory NetworkProfileDataFilter.includeDomains(
