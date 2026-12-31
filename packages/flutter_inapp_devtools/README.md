@@ -16,6 +16,7 @@ This package comes with 3 tools out of the box.
 <br/>
 
 ## 1. 🌐 Network Tool
+<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/network.jpeg" alt="Network Tool" />
 Monitor http network calls. No additional setup required.
 
 What details are shown?
@@ -53,10 +54,10 @@ void main() {
 }
 ```
 
-<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/network.jpeg" alt="Network Tool" />
 <br/>
 
 ## 2. 📋 Logging Tool
+<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/logging.jpeg" alt="Logging Tool" />
 Monitor logs logged by [package:logging](https://pub.dev/packages/logging).
 How to log?
 ```dart
@@ -73,11 +74,10 @@ log.shout("Payment failed");
 //- `finer`
 //- `finest`
 ```
-
-<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/logging.jpeg" alt="Logging Tool" />
 <br/>
 
 ## 3. 📊 Analytics Tool
+<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/analytics.jpeg" alt="Analytics Tool" />
 Monitor analytics events.
 
 ```dart
@@ -91,8 +91,6 @@ AnalyticsProfiler.instance.logEvent('purchase_clicked');
 //- `setUserProperty`
 //- `setGlobalParameters`
 ```
-
-<img src="https://raw.githubusercontent.com/shashikantdurge/inapp_devtools/refs/heads/master/packages/flutter_inapp_devtools/assets/analytics.jpeg" alt="Analytics Tool" />
 <br/>
 
 ## N. 🔧 Custom Tool

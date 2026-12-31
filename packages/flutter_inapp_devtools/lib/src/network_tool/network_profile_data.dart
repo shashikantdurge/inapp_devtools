@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter_inapp_devtools/src/network_tool/network_profile_summary.dart';
 
 abstract class NetworkProfileData extends ChangeNotifier {
   String get method;
   Uri get uri;
   NetworkProfileRequestData get request;
   NetworkProfileResponseData get response;
+  final NetworkProfileDataSummary summary = NetworkProfileDataSummary();
 }
 
 abstract class NetworkProfileRequestData {
@@ -15,6 +18,7 @@ abstract class NetworkProfileRequestData {
   DateTime? get requestStartedAt;
   DateTime? get requestEndedAt;
   bool get requestInProgress;
+  HttpHeaders? get httpHeaders;
   Map<String, List<String>>? get headers;
   Map<dynamic, dynamic>? get connectionInfo;
   int? get contentLength;
@@ -32,6 +36,7 @@ abstract class NetworkProfileResponseData {
   DateTime? get responseStartedAt;
   DateTime? get responseEndedAt;
   bool? get responseInProgress;
+  HttpHeaders? get httpHeaders;
   Map<String, List<String>>? get headers;
   Map<dynamic, dynamic>? get connectionInfo;
   int? get contentLength;

@@ -1,3 +1,7 @@
+## 0.3.0
+* Support for filters in Network tool UI with built-in content type filters.
+* Breaking change: renaming networkRequestFilters to initialFilters in NetworkTool constructor.
+
 ## 0.2.0
 * Long press on analytics events or logs or network headers to copy the data.
 * Added a param - copyDataCallback. Customise the copy data functionality.

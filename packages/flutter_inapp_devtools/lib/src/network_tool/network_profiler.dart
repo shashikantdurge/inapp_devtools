@@ -1,3 +1,4 @@
+import 'package:flutter_inapp_devtools/src/network_tool/network_profile_summary.dart';
 import 'package:rxdart/subjects.dart';
 
 import 'network_profile_data.dart';
@@ -41,6 +42,8 @@ abstract class NetworkProfiler {
 
   List<NetworkProfileData>? getProfileData();
 
+  NetworkProfileSummary getNetworkProfileSummary();
+
   void clear();
 
   void dispose() {}
@@ -52,18 +55,20 @@ class NetworkProfilerMemoryImpl implements NetworkProfiler {
   final BehaviorSubject<List<NetworkProfileData>> _profileDataSubject =
       BehaviorSubject<List<NetworkProfileData>>.seeded([]);
 
+  final NetworkProfileSummary _networkProfileSummary = NetworkProfileSummary();
+
   @override
   void profileData(NetworkProfileData profileData) {
-    final existingIndex = _profileDataSubject.value.indexWhere(
+    _networkProfileSummary.process(profileData);
+    final existingIndex = _profileDataSubject.value.lastIndexWhere(
       (data) => data == profileData,
     );
-    final newData = List.of(_profileDataSubject.value);
     if (existingIndex != -1) {
-      newData[existingIndex] = profileData;
+      _profileDataSubject.value[existingIndex] = profileData;
     } else {
-      newData.add(profileData);
+      _profileDataSubject.value.add(profileData);
     }
-    _profileDataSubject.add(newData);
+    _profileDataSubject.add(_profileDataSubject.value);
   }
 
   @override
@@ -72,6 +77,9 @@ class NetworkProfilerMemoryImpl implements NetworkProfiler {
 
   @override
   List<NetworkProfileData>? getProfileData() => _profileDataSubject.valueOrNull;
+
+  @override
+  NetworkProfileSummary getNetworkProfileSummary() => _networkProfileSummary;
 
   @override
   void clear() {
