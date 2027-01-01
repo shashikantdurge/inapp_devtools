@@ -1,6 +1,7 @@
 /// The Network tool: the list of requests, and the details of a selected one.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'network_filter_bar.dart';
 import 'network_profile_data.dart';
 import 'network_profiler.dart';
 import 'network_request_filter.dart';
+import 'network_request_search_bar.dart';
 
 part 'network_profile_body.dart';
 
@@ -114,6 +116,9 @@ class NetworkTool extends StatefulWidget with InAppDevToolsItem {
 class _NetworkToolState extends State<NetworkTool>
     with PlayPauseBuilderMixin<NetworkTool> {
   bool showFiltersControls = false;
+  bool showSearchBar = false;
+  String _searchQuery = '';
+  final FocusNode _searchFocusNode = FocusNode();
   final HeroController _heroController = HeroController();
   late ToolStateNotifier _toolStateNotifier;
   NetworkProfileData? _selectedProfileData;
@@ -124,6 +129,40 @@ class _NetworkToolState extends State<NetworkTool>
   void initState() {
     super.initState();
     _filterSelection = NetworkFilterSelection.initial(_availableFilters);
+  }
+
+  /// Lists requests whose URI contains the search query, ignoring case.
+  NetworkProfileDataFilter? get _searchFilter {
+    if (_searchQuery.isEmpty) return null;
+    final query = _searchQuery.toLowerCase();
+    return NetworkProfileDataFilter.custom(
+      label: 'Search',
+      enabled: false,
+      predicate: (data) => data.uri.toString().toLowerCase().contains(query),
+    );
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      showSearchBar = !showSearchBar;
+      if (showSearchBar) showFiltersControls = false;
+    });
+    if (showSearchBar) _searchFocusNode.requestFocus();
+  }
+
+  void _toggleFilters() {
+    setState(() {
+      showFiltersControls = !showFiltersControls;
+      if (showFiltersControls) showSearchBar = false;
+    });
+  }
+
+  void _closeSearch() {
+    _searchFocusNode.unfocus();
+    setState(() {
+      showSearchBar = false;
+      _searchQuery = '';
+    });
   }
 
   List<NetworkProfileDataFilter> get _availableFilters => [
@@ -158,6 +197,8 @@ class _NetworkToolState extends State<NetworkTool>
     if (_toolStateNotifier.get<_NetworkToolState>() case final savedState?) {
       _selectedProfileData = savedState._selectedProfileData;
       showFiltersControls = savedState.showFiltersControls;
+      showSearchBar = savedState.showSearchBar;
+      _searchQuery = savedState._searchQuery;
       _filterSelection = savedState._filterSelection.withFilters(
         _availableFilters,
       );
@@ -166,6 +207,7 @@ class _NetworkToolState extends State<NetworkTool>
 
   @override
   void dispose() {
+    _searchFocusNode.dispose();
     _heroController.dispose();
     _toolStateNotifier.set(this, notify: false);
     super.dispose();
@@ -177,20 +219,6 @@ class _NetworkToolState extends State<NetworkTool>
       appBar: InAppDevToolsAppBar(
         customActions: [
           IconButton(
-            tooltip: showFiltersControls ? 'Hide filters' : 'Show filters',
-            onPressed: () {
-              setState(() {
-                showFiltersControls = !showFiltersControls;
-              });
-            },
-            icon: Badge(
-              isLabelVisible: _filterSelection.hasSelection,
-              smallSize: 4,
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              child: Icon(Icons.filter_list),
-            ),
-          ),
-          IconButton(
             tooltip: 'Delete network logs',
             onPressed: () {
               NetworkProfiler.instance.clear();
@@ -201,6 +229,26 @@ class _NetworkToolState extends State<NetworkTool>
             icon: Icon(Icons.delete_outline),
           ),
           buildPlayPauseButton(),
+          IconButton(
+            tooltip: showSearchBar ? 'Hide search' : 'Search requests',
+            onPressed: _selectedProfileData == null ? _toggleSearch : null,
+            icon: Badge(
+              isLabelVisible: _searchQuery.isNotEmpty,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.search),
+            ),
+          ),
+          IconButton(
+            tooltip: showFiltersControls ? 'Hide filters' : 'Show filters',
+            onPressed: _selectedProfileData == null ? _toggleFilters : null,
+            icon: Badge(
+              isLabelVisible: _filterSelection.hasSelection,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: Icon(Icons.filter_list),
+            ),
+          ),
         ],
       ),
       body: HeroControllerScope(
@@ -214,6 +262,13 @@ class _NetworkToolState extends State<NetworkTool>
                 filterSelection: _filterSelection,
                 onFilterToggled: _onFilterToggled,
                 showFilterControls: showFiltersControls,
+                showSearchBar: showSearchBar,
+                searchQuery: _searchQuery,
+                searchFilter: _searchFilter,
+                searchFocusNode: _searchFocusNode,
+                onSearchChanged: (query) =>
+                    setState(() => _searchQuery = query),
+                onSearchClosed: _closeSearch,
                 isPaused: isPaused,
                 onHiddenItemsCountChanged: setHiddenItemsCount,
                 onItemTap: (data) {
@@ -261,9 +316,21 @@ class _NetworkRequestListView extends StatefulWidget {
     required this.isPaused,
     required this.onHiddenItemsCountChanged,
     required this.onFilterToggled,
+    required this.showSearchBar,
+    required this.searchQuery,
+    required this.searchFocusNode,
+    required this.onSearchChanged,
+    required this.onSearchClosed,
+    this.searchFilter,
     this.showFilterControls = false,
   });
   final bool showFilterControls;
+  final bool showSearchBar;
+  final String searchQuery;
+  final NetworkProfileDataFilter? searchFilter;
+  final FocusNode searchFocusNode;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClosed;
   final void Function(NetworkProfileData) onItemTap;
   final NetworkFilterSelection filterSelection;
   final ValueChanged<NetworkProfileDataFilter> onFilterToggled;
@@ -276,6 +343,9 @@ class _NetworkRequestListView extends StatefulWidget {
 
 class __NetworkRequestListViewState extends State<_NetworkRequestListView> {
   late final Stream<List<NetworkProfileData>> _filteredStream;
+  StreamSubscription<List<NetworkProfileData>>? _matchCountSubscription;
+  int _matchCount = 0;
+  bool _isListening = false;
 
   @override
   void initState() {
@@ -283,10 +353,33 @@ class __NetworkRequestListViewState extends State<_NetworkRequestListView> {
     _filteredStream = NetworkProfiler.instance.getProfileDataStream().map(
       _filterProfileData,
     );
+    _matchCount = _getItems().length;
+    // The list updates itself from the stream. The search bar needs the count.
+    // The current value is delivered immediately, before the first build.
+    _matchCountSubscription = _filteredStream.listen((items) {
+      _matchCount = items.length;
+      if (_isListening && mounted) setState(() {});
+    });
+    _isListening = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _NetworkRequestListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _matchCount = _getItems().length;
+  }
+
+  @override
+  void dispose() {
+    _matchCountSubscription?.cancel();
+    super.dispose();
   }
 
   List<NetworkProfileData> _filterProfileData(List<NetworkProfileData> data) {
-    return data.where(widget.filterSelection.matches).toList();
+    return data.where((item) {
+      if (!widget.filterSelection.matches(item)) return false;
+      return widget.searchFilter?.matches(item) ?? true;
+    }).toList();
   }
 
   List<NetworkProfileData> _getItems() {
@@ -297,14 +390,22 @@ class __NetworkRequestListViewState extends State<_NetworkRequestListView> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        if (widget.showFilterControls)
+        if (widget.showSearchBar)
+          NetworkRequestSearchBar(
+            query: widget.searchQuery,
+            matchCount: _matchCount,
+            focusNode: widget.searchFocusNode,
+            onChanged: widget.onSearchChanged,
+            onClose: widget.onSearchClosed,
+          )
+        else if (widget.showFilterControls)
           NetworkFilterBar(
             selection: widget.filterSelection,
             onToggle: widget.onFilterToggled,
           ),
         Expanded(
           child: InAppDevToolsScrollView<NetworkProfileData>(
-            key: ObjectKey(widget.filterSelection),
+            key: ObjectKey((widget.filterSelection, widget.searchQuery)),
             getItems: _getItems,
             pause: !widget.isPaused,
             onHiddenItemsCountChanged: widget.onHiddenItemsCountChanged,

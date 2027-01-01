@@ -19,6 +19,14 @@ class _FakeHeaders extends Fake implements HttpHeaders {
 class _FakeRequest extends Fake implements NetworkProfileRequestData {
   @override
   bool get requestInProgress => false;
+  @override
+  Map<String, List<String>>? get headers => null;
+  @override
+  List<int> get requestBody => const [];
+  @override
+  DateTime? get requestStartedAt => null;
+  @override
+  String? get error => null;
 }
 
 class _FakeResponse extends Fake implements NetworkProfileResponseData {
@@ -32,6 +40,12 @@ class _FakeResponse extends Fake implements NetworkProfileResponseData {
 
   @override
   Map<String, List<String>>? get headers => null;
+  @override
+  List<int> get responseBody => const [];
+  @override
+  bool get responseInProgress => false;
+  @override
+  DateTime? get responseEndedAt => null;
 
   @override
   HttpHeaders? get httpHeaders =>
@@ -240,6 +254,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('one'), findsNothing);
     expect(find.text('two'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('searches request URIs and shares the bar with filters', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      InAppDevTools(
+        tools: [
+          NetworkTool(
+            initialFilters: [
+              NetworkProfileDataFilter.excludeMethods({'GET'}, enabled: false),
+            ],
+          ),
+        ],
+      ),
+    );
+    NetworkProfiler.instance
+      ..profileData(_FakeData('https://a.com/alpha', statusCode: 200))
+      ..profileData(
+        _FakeData('https://a.com/beta', method: 'POST', statusCode: 200),
+      )
+      ..profileData(_FakeData('https://a.com/alphabet', statusCode: 200));
+
+    await tester.tap(find.byIcon(Icons.developer_mode));
+    await tester.pumpAndSettle();
+
+    final searchButton = tester.getCenter(find.byTooltip('Search requests'));
+    final filterButton = tester.getCenter(find.byIcon(Icons.filter_list));
+    expect(searchButton.dx, lessThan(filterButton.dx));
+
+    await tester.tap(find.byIcon(Icons.filter_list));
+    await tester.pumpAndSettle();
+    expect(find.text('Not GET'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Search requests'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not GET'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textInputAction,
+      TextInputAction.done,
+    );
+    expect(find.byTooltip('Previous match'), findsNothing);
+    expect(find.byTooltip('Next match'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'ALPHA');
+    await tester.pumpAndSettle();
+    expect(find.text('2 requests'), findsOneWidget);
+    expect(find.text('alpha'), findsOneWidget);
+    expect(find.text('alphabet'), findsOneWidget);
+    expect(find.text('beta'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.filter_list));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Not GET'), findsOneWidget);
+    await tester.tap(find.text('Not GET'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsNothing);
+    expect(find.text('alphabet'), findsNothing);
+
+    await tester.tap(find.byTooltip('Search requests'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not GET'), findsNothing);
+    expect(find.text('0 requests'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('beta'), findsOneWidget);
+
+    await tester.tap(find.text('beta'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip('Search requests'),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip('Show filters'),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
     expect(tester.takeException(), isNull);
   });
 }

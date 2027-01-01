@@ -106,7 +106,7 @@ bool _isSearchEnabled(WidgetTester tester) =>
     tester
         .widget<IconButton>(
           find.ancestor(
-            of: find.byIcon(Icons.search),
+            of: find.byTooltip('Search'),
             matching: find.byType(IconButton),
           ),
         )
