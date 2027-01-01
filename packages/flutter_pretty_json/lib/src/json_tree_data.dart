@@ -16,6 +16,9 @@ class JsonNode {
 
   static const _previewLength = 200;
 
+  /// Displayed between a key and its value.
+  static const keySeparator = ' : ';
+
   /// Position in [JsonDocument.nodes].
   final int index;
 
@@ -53,6 +56,21 @@ class JsonNode {
 
   /// The JSON literal of a primitive value, quoted and escaped for strings.
   String get literal => value is String ? jsonEncode(value) : '$value';
+
+  /// The part of the displayed text that can be searched: the property name and
+  /// the literal of a primitive value. Null if there is neither.
+  ///
+  /// Array indices are left out, as they would match almost any number.
+  String? get searchableText {
+    if (isClosingBracket) return null;
+    final name = isListItem ? null : keyText;
+    if (value is Map || value is List) return name;
+    return name == null ? literal : '$name$keySeparator$literal';
+  }
+
+  /// Where [searchableText] starts in the displayed text.
+  int get searchableTextOffset =>
+      isListItem ? keyText!.length + keySeparator.length : 0;
 
   /// The start of a container's content, shown while it is collapsed.
   String get preview {
@@ -200,6 +218,17 @@ class JsonTree {
   void setExpanded(JsonNode node, bool expanded) {
     _expanded[node.index] = expanded ? 1 : 0;
     _updateRows();
+  }
+
+  /// Expands the nodes containing [node], so that it has a row.
+  void reveal(JsonNode node) {
+    var hasChanged = false;
+    for (var parent = node.parent; parent != null; parent = parent.parent) {
+      if (_expanded[parent.index] == 1) continue;
+      _expanded[parent.index] = 1;
+      hasChanged = true;
+    }
+    if (hasChanged) _updateRows();
   }
 
   /// Expands or collapses [node] and everything inside it.

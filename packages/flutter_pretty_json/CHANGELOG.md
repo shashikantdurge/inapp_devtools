@@ -1,5 +1,7 @@
 ## 0.3.0
 * Performance improvements
+* Added search: pass a `PrettyJsonSearchController` to `PrettyJson`, and use it with the ready-made `PrettyJsonSearchBar` or your own controls.
+* Added `searchMatchColor` and `currentSearchMatchColor` to `PrettyJsonTheme`.
 
 ## 0.2.0
 * Added copyContentCallback parameter to PrettyJson widget to allow customizing the copy content behavior

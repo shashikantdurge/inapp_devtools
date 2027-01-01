@@ -30,11 +30,18 @@ class JsonViewerExample extends StatefulWidget {
 
 class _JsonViewerExampleState extends State<JsonViewerExample> {
   late final Future<String> _future;
+  final _searchController = PrettyJsonSearchController();
 
   @override
   void initState() {
     super.initState();
     _future = rootBundle.loadString(JsonViewerExample._assetPath);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -56,7 +63,18 @@ class _JsonViewerExampleState extends State<JsonViewerExample> {
             );
           }
 
-          return PrettyJson(encodedJson: snapshot.data ?? '{}', expandDepth: 3);
+          return Column(
+            children: [
+              PrettyJsonSearchBar(controller: _searchController),
+              Expanded(
+                child: PrettyJson(
+                  encodedJson: snapshot.data ?? '{}',
+                  expandDepth: 3,
+                  searchController: _searchController,
+                ),
+              ),
+            ],
+          );
         },
       ),
     );

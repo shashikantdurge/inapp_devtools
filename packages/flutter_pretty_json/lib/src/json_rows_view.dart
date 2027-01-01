@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'highlighted_text.dart';
 
 typedef RowRange = ({int start, int end});
 
@@ -23,6 +24,7 @@ class JsonRowsView extends TwoDimensionalScrollView {
     required this.onRowLongPress,
     required this.highlightColor,
     this.highlightedRows,
+    this.viewportKey,
     super.verticalDetails,
     super.horizontalDetails,
   }) : assert(
@@ -46,6 +48,9 @@ class JsonRowsView extends TwoDimensionalScrollView {
   final RowRange? highlightedRows;
   final Color highlightColor;
 
+  /// Gives access to the [RenderJsonRowsViewport].
+  final GlobalKey? viewportKey;
+
   @override
   Widget buildViewport(
     BuildContext context,
@@ -53,6 +58,7 @@ class JsonRowsView extends TwoDimensionalScrollView {
     ViewportOffset horizontalOffset,
   ) {
     return _JsonRowsViewport(
+      key: viewportKey,
       view: this,
       verticalOffset: verticalOffset,
       verticalAxisDirection: verticalDetails.direction,
@@ -67,6 +73,7 @@ class JsonRowsView extends TwoDimensionalScrollView {
 
 class _JsonRowsViewport extends TwoDimensionalViewport {
   const _JsonRowsViewport({
+    super.key,
     required this.view,
     required super.verticalOffset,
     required super.verticalAxisDirection,
@@ -80,8 +87,8 @@ class _JsonRowsViewport extends TwoDimensionalViewport {
   final JsonRowsView view;
 
   @override
-  _RenderJsonRowsViewport createRenderObject(BuildContext context) {
-    return _RenderJsonRowsViewport(
+  RenderJsonRowsViewport createRenderObject(BuildContext context) {
+    return RenderJsonRowsViewport(
       view: view,
       verticalOffset: verticalOffset,
       verticalAxisDirection: verticalAxisDirection,
@@ -97,7 +104,7 @@ class _JsonRowsViewport extends TwoDimensionalViewport {
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderJsonRowsViewport renderObject,
+    RenderJsonRowsViewport renderObject,
   ) {
     renderObject
       ..view = view
@@ -111,8 +118,8 @@ class _JsonRowsViewport extends TwoDimensionalViewport {
   }
 }
 
-class _RenderJsonRowsViewport extends RenderTwoDimensionalViewport {
-  _RenderJsonRowsViewport({
+class RenderJsonRowsViewport extends RenderTwoDimensionalViewport {
+  RenderJsonRowsViewport({
     required JsonRowsView view,
     required super.verticalOffset,
     required super.verticalAxisDirection,
@@ -144,6 +151,33 @@ class _RenderJsonRowsViewport extends RenderTwoDimensionalViewport {
     _view = value;
     markNeedsLayout();
     markNeedsPaint();
+  }
+
+  /// Scrolls vertically to center [row], unless it is already visible.
+  void revealRow(int row) {
+    final rowExtent = _view.rowExtent;
+    final height = viewportDimension.height;
+    final top = row * rowExtent;
+    final visibleTop = top - verticalOffset.pixels;
+    if (visibleTop >= 0 && visibleTop + rowExtent <= height) return;
+    final maxOffset = math.max(0.0, _view.rowCount * rowExtent - height);
+    verticalOffset.jumpTo(
+      (top + (rowExtent - height) / 2).clamp(0.0, maxOffset),
+    );
+  }
+
+  /// Scrolls horizontally to the current search match in [row], unless it is
+  /// already visible. The row must be laid out.
+  void revealCurrentMatch(int row) {
+    final child = getChildFor(ChildVicinity(xIndex: 0, yIndex: row));
+    if (child == null) return;
+    final match = RenderHighlightedText.findCurrentMatch(child);
+    if (match == null) return;
+    final width = viewportDimension.width;
+    final visibleLeft = match.left - horizontalOffset.pixels;
+    if (visibleLeft >= 0 && visibleLeft + match.width <= width) return;
+    final maxOffset = math.max(0.0, _contentWidth - width);
+    horizontalOffset.jumpTo((match.left - width / 3).clamp(0.0, maxOffset));
   }
 
   @override

@@ -1,0 +1,6 @@
+# Uses the packages of this repository during development.
+dependency_overrides:
+  flutter_inapp_devtools:
+    path: ../flutter_inapp_devtools
+  flutter_pretty_json:
+    path: ../flutter_pretty_json

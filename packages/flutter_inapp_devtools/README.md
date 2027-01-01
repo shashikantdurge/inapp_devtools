@@ -30,6 +30,8 @@ Some extensions are provided for common data types:
 - JSON Beautifier - [iad_json_data_preview](https://pub.dev/packages/iad_json_data_preview)
 - HTML Viewer - [iad_html_data_preview](https://pub.dev/packages/iad_html_data_preview)
 
+The search button works for plain text and JSON. To make your own extension searchable, return a `DataPreviewSearch` from `createSearch`.
+
 Usage:
 
 ```dart
