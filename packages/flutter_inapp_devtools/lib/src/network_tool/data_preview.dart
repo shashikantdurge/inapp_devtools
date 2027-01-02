@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'data_preview_search.dart';
+import 'text_preview.dart';
+
 typedef CopyContentCallback<T> = Object? Function();
 
 @immutable
@@ -11,6 +14,13 @@ abstract class DataPreviewExtension<T> {
   T? mayInitialize(DataContext dataContext);
   Widget buildPreview(BuildContext context, T data);
   CopyContentCallback<T>? copyContentCallback(T data) => null;
+
+  /// Creates the search for [data], or returns null if it has no searchable
+  /// text, which disables the search button.
+  ///
+  /// Called once per request or response body. [buildPreview] gets the result
+  /// with [DataPreviewSearch.maybeOf].
+  DataPreviewSearch? createSearch(T data) => null;
 }
 
 class DataContext {
@@ -45,25 +55,35 @@ class DefaultDataPreviewExtension
 
   @override
   Widget buildPreview(BuildContext context, DefaultPreviewExtensionData data) {
-    Widget child = switch (data) {
-      DefaultTextPreviewExtensionData() => SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Text(data.text),
-      ),
-      DefaultImagePreviewExtensionData() => Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Image.memory(data.image, fit: BoxFit.contain),
-      ),
-    };
-    return CustomScrollView(
-      slivers: [
-        SliverOverlapInjector(
-          handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
-        ),
-        SliverToBoxAdapter(child: child),
-      ],
-    );
+    switch (data) {
+      case DefaultTextPreviewExtensionData():
+        return TextPreview(
+          text: data.text,
+          search: DataPreviewSearch.maybeOf<TextPreviewSearch>(context),
+        );
+      case DefaultImagePreviewExtensionData():
+        return CustomScrollView(
+          slivers: [
+            SliverOverlapInjector(
+              handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Image.memory(data.image, fit: BoxFit.contain),
+              ),
+            ),
+          ],
+        );
+    }
   }
+
+  @override
+  DataPreviewSearch? createSearch(DefaultPreviewExtensionData data) =>
+      switch (data) {
+        DefaultTextPreviewExtensionData() => TextPreviewSearch(data.text),
+        DefaultImagePreviewExtensionData() => null,
+      };
 
   @override
   CopyContentCallback<DefaultPreviewExtensionData>? copyContentCallback(

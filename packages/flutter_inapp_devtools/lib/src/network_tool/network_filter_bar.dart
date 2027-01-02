@@ -1,6 +1,6 @@
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 
+import '../common_widgets/devtools_filter_bar.dart';
 import 'network_request_filter.dart';
 
 /// Horizontally scrollable, left-aligned row of filter controls.
@@ -14,94 +14,14 @@ class NetworkFilterBar extends StatelessWidget {
   final NetworkFilterSelection selection;
   final ValueChanged<NetworkProfileDataFilter> onToggle;
 
-  static const _controlHeight = 30.0;
-  static const _maxLabelWidth = 160.0;
-
   @override
   Widget build(BuildContext context) {
-    // A filter without a group is its own key, so it gets its own control.
-    final controls = selection.filters
-        .groupListsBy<Object>((filter) => filter.group ?? filter)
-        .values;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          spacing: 8,
-          children: [
-            for (final filters in controls) _buildControl(context, filters),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// A single outlined control. Grouped filters are joined inside one outline
-  /// and separated by dividers.
-  Widget _buildControl(
-    BuildContext context,
-    List<NetworkProfileDataFilter> filters,
-  ) {
-    final theme = Theme.of(context);
-    final outline = theme.colorScheme.outline;
-    return Material(
-      color: theme.chipTheme.backgroundColor,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: outline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (index, filter) in filters.indexed) ...[
-            if (index > 0)
-              Container(width: 1, height: _controlHeight, color: outline),
-            _buildSegment(context, filter, isGrouped: filters.length > 1),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// Selection only changes colors, never the size, so neighbours don't move.
-  Widget _buildSegment(
-    BuildContext context,
-    NetworkProfileDataFilter filter, {
-    required bool isGrouped,
-  }) {
-    final theme = Theme.of(context);
-    final selected = selection.isSelected(filter);
-    return Semantics(
-      button: true,
-      selected: selected,
-      inMutuallyExclusiveGroup: isGrouped,
-      child: Ink(
-        height: _controlHeight,
-        color: selected ? theme.chipTheme.selectedColor : null,
-        child: InkWell(
-          onTap: () => onToggle(filter),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(
-              widthFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _maxLabelWidth),
-                child: Text(
-                  filter.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.chipTheme.labelStyle?.copyWith(
-                    color: selected ? theme.colorScheme.primary : null,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return DevToolsFilterBar<NetworkProfileDataFilter>(
+      filters: selection.filters,
+      isSelected: selection.isSelected,
+      onToggle: onToggle,
+      labelOf: (filter) => filter.label,
+      groupOf: (filter) => filter.group,
     );
   }
 }

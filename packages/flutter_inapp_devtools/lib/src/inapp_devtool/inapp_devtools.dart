@@ -483,14 +483,31 @@ class _InAppDevToolsDraggablePanelState
     });
   }
 
+  /// How much of the available area the on-screen keyboard covers.
+  double _getKeyboardHeight(BuildContext context) => max(
+    0,
+    MediaQuery.viewInsetsOf(context).bottom -
+        MediaQuery.viewPaddingOf(context).bottom,
+  );
+
   @override
   Widget build(BuildContext context) {
+    var top = _top;
+    var height = _panelHeight;
+    if (widget.panelMode != InAppDevToolsPanelWindowMode.minimized) {
+      final visibleHeight = max(
+        0.0,
+        widget.maxSize.height - _getKeyboardHeight(context),
+      );
+      height = min(height, visibleHeight);
+      top = min(top, visibleHeight - height);
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned(
           left: _left,
-          top: _top,
+          top: top,
           child: GestureDetector(
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
@@ -499,7 +516,7 @@ class _InAppDevToolsDraggablePanelState
             behavior: HitTestBehavior.opaque,
             child: SizedBox(
               width: _panelWidth,
-              height: _panelHeight,
+              height: height,
               child: widget.child,
             ),
           ),

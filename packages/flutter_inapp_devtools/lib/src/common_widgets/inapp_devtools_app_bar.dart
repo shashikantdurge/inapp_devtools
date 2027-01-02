@@ -99,13 +99,12 @@ class _InAppDevToolsAppBarState extends State<InAppDevToolsAppBar> {
       child: Align(
         alignment: Alignment.centerRight,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 0, 0),
+          padding: const EdgeInsets.fromLTRB(36, 0, 0, 0),
           reverse: true,
           scrollDirection: Axis.horizontal,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
-            spacing: 8,
             children: [...?widget.customActions, ?expandButton],
           ),
         ),

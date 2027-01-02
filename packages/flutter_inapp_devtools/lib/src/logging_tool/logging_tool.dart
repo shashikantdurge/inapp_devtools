@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inapp_devtools/flutter_inapp_devtools.dart';
+import '../common_widgets/devtools_filter_bar.dart';
+import '../common_widgets/devtools_list_search_bar.dart';
 import '../inapp_devtool/utils.dart';
+import 'logging_filter.dart';
+import 'logging_title.dart';
 
 /// In-app dev tool for inspecting logs from the `package:logging` API.
 ///
@@ -33,9 +38,17 @@ import '../inapp_devtool/utils.dart';
 /// * [InAppDevTools] — host widget and tool registration.
 /// * [LoggingProfiler] — attaches to [Logger.root] and stores [LogRecord]s.
 /// * [Logger] — `package:logging` logger used by application code.
+/// * [LogRecordFilter] — list filtering.
 class LoggingTool extends StatefulWidget with InAppDevToolsItem {
   /// Creates the Logging devtools panel.
-  const LoggingTool({super.key});
+  const LoggingTool({super.key, this.initialFilters = const []});
+
+  /// Filters offered in addition to the built-in level filters.
+  ///
+  /// Those with [LogRecordFilter.enabled] are selected initially; after that
+  /// the user's choice is kept. A filter with the same group and label as a
+  /// built-in one replaces it.
+  final List<LogRecordFilter> initialFilters;
 
   @override
   State<LoggingTool> createState() => _LoggingToolState();
@@ -56,12 +69,98 @@ class LoggingTool extends StatefulWidget with InAppDevToolsItem {
 
 class _LoggingToolState extends State<LoggingTool>
     with PlayPauseBuilderMixin<LoggingTool> {
-  late final Stream<List<LogRecord>> _entriesStream;
+  bool showFiltersControls = false;
+  bool showSearchBar = false;
+  String _searchQuery = '';
+  final FocusNode _searchFocusNode = FocusNode();
+  late ToolStateNotifier _toolStateNotifier;
+  late LoggingFilterSelection _filterSelection;
+  bool _hasRestoredState = false;
 
   @override
   void initState() {
     super.initState();
-    _entriesStream = LoggingProfiler.instance.getLoggingDataStream();
+    _filterSelection = LoggingFilterSelection.initial(_availableFilters);
+  }
+
+  /// Lists records whose title contains the search query, ignoring case.
+  LogRecordFilter? get _searchFilter {
+    if (_searchQuery.isEmpty) return null;
+    final query = _searchQuery.toLowerCase();
+    return LogRecordFilter.custom(
+      label: 'Search',
+      enabled: false,
+      predicate: (record) => logRecordTitleLowerCase(record).contains(query),
+    );
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      showSearchBar = !showSearchBar;
+      if (showSearchBar) showFiltersControls = false;
+    });
+    if (showSearchBar) _searchFocusNode.requestFocus();
+  }
+
+  void _toggleFilters() {
+    setState(() {
+      showFiltersControls = !showFiltersControls;
+      if (showFiltersControls) showSearchBar = false;
+    });
+  }
+
+  void _closeSearch() {
+    _searchFocusNode.unfocus();
+    setState(() {
+      showSearchBar = false;
+      _searchQuery = '';
+    });
+  }
+
+  List<LogRecordFilter> get _availableFilters => [
+    ...defaultLoggingFilters,
+    ...widget.initialFilters,
+  ];
+
+  void _onFilterToggled(LogRecordFilter filter) {
+    setState(() {
+      _filterSelection = _filterSelection.toggle(filter);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant LoggingTool oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selection = _filterSelection.withFilters(_availableFilters);
+    // Host rebuilds usually pass equivalent filters in a new list. Keeping the
+    // selection then avoids resetting the log list.
+    if (!selection.hasSameFilters(_filterSelection)) {
+      _filterSelection = selection;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _toolStateNotifier = InAppDevTools.toolStateNotifier(context);
+    // Restore once; later dependency changes must not undo newer choices.
+    if (_hasRestoredState) return;
+    _hasRestoredState = true;
+    if (_toolStateNotifier.get<_LoggingToolState>() case final savedState?) {
+      showFiltersControls = savedState.showFiltersControls;
+      showSearchBar = savedState.showSearchBar;
+      _searchQuery = savedState._searchQuery;
+      _filterSelection = savedState._filterSelection.withFilters(
+        _availableFilters,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchFocusNode.dispose();
+    _toolStateNotifier.set(this, notify: false);
+    super.dispose();
   }
 
   @override
@@ -74,20 +173,159 @@ class _LoggingToolState extends State<LoggingTool>
             icon: const Icon(Icons.delete_outline),
           ),
           buildPlayPauseButton(),
+          IconButton(
+            tooltip: showSearchBar ? 'Hide search' : 'Search logs',
+            onPressed: _toggleSearch,
+            icon: Badge(
+              isLabelVisible: _searchQuery.isNotEmpty,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.search),
+            ),
+          ),
+          IconButton(
+            tooltip: showFiltersControls ? 'Hide filters' : 'Show filters',
+            onPressed: _toggleFilters,
+            icon: Badge(
+              isLabelVisible: _filterSelection.hasSelection,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.filter_list),
+            ),
+          ),
         ],
       ),
-      body: InAppDevToolsScrollView<LogRecord>(
-        pause: !isPaused,
-        getItems: () => LoggingProfiler.instance.getLoggingData() ?? [],
-        itemsStream: _entriesStream,
+      body: _LoggingListView(
+        filterSelection: _filterSelection,
+        onFilterToggled: _onFilterToggled,
+        showFilterControls: showFiltersControls,
+        showSearchBar: showSearchBar,
+        searchQuery: _searchQuery,
+        searchFilter: _searchFilter,
+        searchFocusNode: _searchFocusNode,
+        onSearchChanged: (query) => setState(() => _searchQuery = query),
+        onSearchClosed: _closeSearch,
+        isPaused: isPaused,
         onHiddenItemsCountChanged: setHiddenItemsCount,
-        itemBuilder: (context, itemInfo) {
-          return _LogTile(
-            key: ValueKey(itemInfo.item.sequenceNumber),
-            record: itemInfo.item,
-          );
-        },
       ),
+    );
+  }
+}
+
+class _LoggingListView extends StatefulWidget {
+  const _LoggingListView({
+    required this.filterSelection,
+    required this.isPaused,
+    required this.onHiddenItemsCountChanged,
+    required this.onFilterToggled,
+    required this.showSearchBar,
+    required this.searchQuery,
+    required this.searchFocusNode,
+    required this.onSearchChanged,
+    required this.onSearchClosed,
+    this.searchFilter,
+    this.showFilterControls = false,
+  });
+
+  final bool showFilterControls;
+  final bool showSearchBar;
+  final String searchQuery;
+  final LogRecordFilter? searchFilter;
+  final FocusNode searchFocusNode;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClosed;
+  final LoggingFilterSelection filterSelection;
+  final ValueChanged<LogRecordFilter> onFilterToggled;
+  final bool isPaused;
+  final ValueChanged<int> onHiddenItemsCountChanged;
+
+  @override
+  State<_LoggingListView> createState() => _LoggingListViewState();
+}
+
+class _LoggingListViewState extends State<_LoggingListView> {
+  late final Stream<List<LogRecord>> _filteredStream;
+  StreamSubscription<List<LogRecord>>? _matchCountSubscription;
+  int _matchCount = 0;
+  bool _isListening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _filteredStream = LoggingProfiler.instance.getLoggingDataStream().map(
+      _filterRecords,
+    );
+    _matchCount = _getItems().length;
+    // The list updates itself from the stream. The search bar needs the count.
+    // The current value is delivered immediately, before the first build.
+    _matchCountSubscription = _filteredStream.listen((items) {
+      _matchCount = items.length;
+      if (_isListening && mounted) setState(() {});
+    });
+    _isListening = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _LoggingListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _matchCount = _getItems().length;
+  }
+
+  @override
+  void dispose() {
+    _matchCountSubscription?.cancel();
+    super.dispose();
+  }
+
+  List<LogRecord> _filterRecords(List<LogRecord> data) {
+    return data.where((item) {
+      if (!widget.filterSelection.matches(item)) return false;
+      return widget.searchFilter?.matches(item) ?? true;
+    }).toList();
+  }
+
+  List<LogRecord> _getItems() {
+    return _filterRecords(LoggingProfiler.instance.getLoggingData() ?? []);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        if (widget.showSearchBar)
+          DevToolsListSearchBar(
+            query: widget.searchQuery,
+            matchCount: _matchCount,
+            focusNode: widget.searchFocusNode,
+            onChanged: widget.onSearchChanged,
+            onClose: widget.onSearchClosed,
+            singularNoun: 'log',
+            pluralNoun: 'logs',
+          )
+        else if (widget.showFilterControls)
+          DevToolsFilterBar<LogRecordFilter>(
+            filters: widget.filterSelection.filters,
+            isSelected: widget.filterSelection.isSelected,
+            onToggle: widget.onFilterToggled,
+            labelOf: (filter) => filter.label,
+            groupOf: (filter) => filter.group,
+          ),
+        Expanded(
+          child: InAppDevToolsScrollView<LogRecord>(
+            key: ObjectKey((widget.filterSelection, widget.searchQuery)),
+            pause: !widget.isPaused,
+            getItems: _getItems,
+            itemsStream: _filteredStream,
+            onHiddenItemsCountChanged: widget.onHiddenItemsCountChanged,
+            itemBuilder: (context, itemInfo) {
+              return _LogTile(
+                key: ValueKey(itemInfo.item.sequenceNumber),
+                record: itemInfo.item,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -364,19 +602,13 @@ class _LogTileHeader extends StatelessWidget {
       fontWeight: FontWeight.w500,
     );
 
-    String title;
-    final isSameAsError = record.message == record.error.toString();
+    final title = logRecordTitle(record);
     final isSameAsObject = record.message == record.object.toString();
     int? maxLines;
     TextOverflow? overflow;
-    if (isSameAsError) {
-      title = record.error.runtimeType.toString();
-    } else if (isSameAsObject) {
-      title = record.message;
+    if (isSameAsObject) {
       maxLines = 1;
       overflow = TextOverflow.ellipsis;
-    } else {
-      title = record.message;
     }
 
     return InkWell(

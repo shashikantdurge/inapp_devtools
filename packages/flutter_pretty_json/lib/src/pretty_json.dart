@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'highlighted_text.dart';
 import 'json_rows_view.dart';
+import 'json_search.dart';
 import 'json_tree_data.dart';
 import 'theme_extension.dart';
 
@@ -17,6 +19,8 @@ void _defaultCopyContentCallback(String data) {
 ///
 /// Large documents are parsed in the background, showing a progress indicator
 /// until they are ready.
+///
+/// Pass a [searchController] to search the document.
 class PrettyJson extends StatefulWidget {
   const PrettyJson({
     required this.encodedJson,
@@ -29,6 +33,7 @@ class PrettyJson extends StatefulWidget {
     this.verticalDetails = const ScrollableDetails.vertical(),
     this.horizontalDetails = const ScrollableDetails.horizontal(),
     this.copyContentCallback = _defaultCopyContentCallback,
+    this.searchController,
     super.key,
   });
 
@@ -50,6 +55,10 @@ class PrettyJson extends StatefulWidget {
 
   /// A callback to copy the content
   final CopyContentCallback copyContentCallback;
+
+  /// Searches this document, highlighting the matches and scrolling to the
+  /// current one. Use it with a [PrettyJsonSearchBar] or your own controls.
+  final PrettyJsonSearchController? searchController;
 
   @override
   State<PrettyJson> createState() => _PrettyJsonState();
@@ -80,6 +89,11 @@ class _PrettyJsonState extends State<PrettyJson> {
   JsonTree? _tree;
   JsonNode? _selectedNode;
 
+  final GlobalKey _viewportKey = GlobalKey();
+
+  /// The last [PrettyJsonSearchController.selectionId] that was scrolled to.
+  int? _revealedSelectionId;
+
   /// Set if parsing in the background failed.
   (Object, StackTrace)? _parseError;
 
@@ -89,7 +103,51 @@ class _PrettyJsonState extends State<PrettyJson> {
   @override
   void initState() {
     super.initState();
+    widget.searchController?.addListener(_onSearchChanged);
     _parse();
+  }
+
+  @override
+  void dispose() {
+    _detachSearch(widget.searchController);
+    super.dispose();
+  }
+
+  void _detachSearch(PrettyJsonSearchController? controller) {
+    controller?.removeListener(_onSearchChanged);
+    if (_tree?.document case final document?) controller?.detach(document);
+  }
+
+  void _onSearchChanged() {
+    final tree = _tree;
+    if (tree == null) return;
+    setState(() {
+      final search = widget.searchController!;
+      final node = search.currentNode;
+      if (node == null || search.selectionId == _revealedSelectionId) return;
+      _revealedSelectionId = search.selectionId;
+      tree.reveal(node);
+      _scrollToCurrentMatch(tree, node);
+    });
+  }
+
+  void _scrollToCurrentMatch(JsonTree tree, JsonNode node) {
+    void afterLayout(void Function(RenderJsonRowsViewport, int row) scroll) {
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (!mounted || tree != _tree) return;
+          final viewport = _viewportKey.currentContext?.findRenderObject();
+          if (viewport is! RenderJsonRowsViewport) return;
+          scroll(viewport, tree.rowsOf(node).start);
+        })
+        ..ensureVisualUpdate();
+    }
+
+    afterLayout((viewport, row) {
+      viewport.revealRow(row);
+      // Where the match is within the row is known once the row is laid out.
+      afterLayout((viewport, row) => viewport.revealCurrentMatch(row));
+    });
   }
 
   void _parse() {
@@ -118,6 +176,7 @@ class _PrettyJsonState extends State<PrettyJson> {
       expandDepth: widget.expandDepth,
     );
     _selectedNode = null;
+    widget.searchController?.attach(document);
     _updateMetrics();
   }
 
@@ -148,6 +207,14 @@ class _PrettyJsonState extends State<PrettyJson> {
   @override
   void didUpdateWidget(covariant PrettyJson oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.searchController != oldWidget.searchController) {
+      _detachSearch(oldWidget.searchController);
+      _revealedSelectionId = null;
+      widget.searchController?.addListener(_onSearchChanged);
+      if (_tree?.document case final document?) {
+        widget.searchController?.attach(document);
+      }
+    }
     if (widget.textStyle != oldWidget.textStyle) {
       _updateMetrics();
     }
@@ -198,6 +265,7 @@ class _PrettyJsonState extends State<PrettyJson> {
             ? null
             : tree.rowsOf(selectedNode),
         highlightColor: _jsonTheme.selectedRowColor,
+        viewportKey: _viewportKey,
         verticalDetails: widget.verticalDetails,
         horizontalDetails: widget.horizontalDetails,
       ),
@@ -409,28 +477,36 @@ class _PrettyJsonState extends State<PrettyJson> {
     }
 
     final isContainer = node.value is Map || node.value is List;
-    final text = Text.rich(
-      TextSpan(
-        children: [
-          if (node.keyText case final key?) ...[
-            TextSpan(
-              text: key,
-              style: TextStyle(
-                color: node.isListItem
-                    ? _jsonTheme.listIndexColor
-                    : _jsonTheme.keyColor,
+    final matches = widget.searchController?.matchesIn(node);
+    final text = HighlightedText(
+      starts: matches?.starts ?? const [],
+      length: matches?.length ?? 0,
+      current: matches?.current,
+      color: _jsonTheme.searchMatchColor,
+      currentColor: _jsonTheme.currentSearchMatchColor,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            if (node.keyText case final key?) ...[
+              TextSpan(
+                text: key,
+                style: TextStyle(
+                  color: node.isListItem
+                      ? _jsonTheme.listIndexColor
+                      : _jsonTheme.keyColor,
+                ),
               ),
-            ),
-            TextSpan(
-              text: ' : ',
-              style: TextStyle(color: _jsonTheme.colonColor),
-            ),
+              TextSpan(
+                text: JsonNode.keySeparator,
+                style: TextStyle(color: _jsonTheme.colonColor),
+              ),
+            ],
+            if (isContainer)
+              TextSpan(text: node.openingBracket, style: bracketStyle)
+            else
+              _buildPrimitiveSpan(node),
           ],
-          if (isContainer)
-            TextSpan(text: node.openingBracket, style: bracketStyle)
-          else
-            _buildPrimitiveSpan(node),
-        ],
+        ),
       ),
     );
     if (!isContainer || tree.isExpanded(node)) return text;

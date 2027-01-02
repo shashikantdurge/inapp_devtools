@@ -21,6 +21,8 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
     required this.collapsedValueTextColor,
     required this.collapsedValueBackgroundColor,
     required this.selectedRowColor,
+    this.searchMatchColor = const Color(0x59FFD600),
+    this.currentSearchMatchColor = const Color(0xB3FF9800),
   });
 
   final Color keyColor;
@@ -41,6 +43,12 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
   final Color collapsedValueTextColor;
   final Color collapsedValueBackgroundColor;
   final Color selectedRowColor;
+
+  /// Background of the text matching a search.
+  final Color searchMatchColor;
+
+  /// Background of the match that was navigated to.
+  final Color currentSearchMatchColor;
 
   /// Light theme colors (Postman-inspired)
   factory PrettyJsonTheme.light() => const PrettyJsonTheme(
@@ -92,6 +100,9 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
       0x33BDC1C6,
     ), // Light gray at 20% for collapsed background
     selectedRowColor: Color(0x334A90E2), // Subtle blue tint for selected row
+    currentSearchMatchColor: Color(
+      0x99E65100,
+    ), // Deep orange, keeps text legible
   );
 
   @override
@@ -114,6 +125,8 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
     Color? collapsedValueTextColor,
     Color? collapsedValueBackgroundColor,
     Color? selectedRowColor,
+    Color? searchMatchColor,
+    Color? currentSearchMatchColor,
   }) {
     return PrettyJsonTheme(
       keyColor: keyColor ?? this.keyColor,
@@ -138,6 +151,9 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
       collapsedValueBackgroundColor:
           collapsedValueBackgroundColor ?? this.collapsedValueBackgroundColor,
       selectedRowColor: selectedRowColor ?? this.selectedRowColor,
+      searchMatchColor: searchMatchColor ?? this.searchMatchColor,
+      currentSearchMatchColor:
+          currentSearchMatchColor ?? this.currentSearchMatchColor,
     );
   }
 
@@ -193,6 +209,16 @@ class PrettyJsonTheme extends ThemeExtension<PrettyJsonTheme> {
       selectedRowColor: Color.lerp(
         selectedRowColor,
         other.selectedRowColor,
+        t,
+      )!,
+      searchMatchColor: Color.lerp(
+        searchMatchColor,
+        other.searchMatchColor,
+        t,
+      )!,
+      currentSearchMatchColor: Color.lerp(
+        currentSearchMatchColor,
+        other.currentSearchMatchColor,
         t,
       )!,
     );

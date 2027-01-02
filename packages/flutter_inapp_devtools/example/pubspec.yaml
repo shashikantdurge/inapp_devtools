@@ -25,6 +25,8 @@ dependencies:
 dependency_overrides:
   flutter_inapp_devtools:
     path: ../
+  flutter_pretty_json:
+    path: ../../flutter_pretty_json
 
 
 dev_dependencies:

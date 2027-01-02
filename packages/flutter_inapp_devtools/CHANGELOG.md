@@ -1,5 +1,6 @@
 ## 0.3.0
-* Support for filters in Network tool UI with built-in content type filters.
+* Support for filters & Search
+* Support for search in network request & response body
 * Breaking change: renaming networkRequestFilters to initialFilters in NetworkTool constructor.
 
 ## 0.2.0
