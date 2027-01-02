@@ -1,9 +1,6 @@
 ## 0.3.0
-* Support for filters in Network tool UI with built-in content type filters.
-* Search in request and response bodies in Network tool.
-* Search the request list by URI.
-* Added `DataPreviewExtension.createSearch` to make custom previews searchable.
-* The panel stays above the on-screen keyboard.
+* Support for filters & Search
+* Support for search in network request & response body
 * Breaking change: renaming networkRequestFilters to initialFilters in NetworkTool constructor.
 
 ## 0.2.0

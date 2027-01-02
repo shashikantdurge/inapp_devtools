@@ -9,6 +9,9 @@ sealed class AnalyticsProfileData {
   final DateTime loggedAt;
   final bool canShowDateTime;
 
+  /// Title shown for this entry in the Analytics list.
+  String get title;
+
   factory AnalyticsProfileData.event({
     required String name,
     required DateTime loggedAt,
@@ -57,6 +60,9 @@ final class Event extends AnalyticsProfileData {
   final Map<String, Object?>? parameters;
 
   @override
+  String get title => name;
+
+  @override
   String beautifyContentForCopy() {
     String? parametersString;
     if (parameters != null) {
@@ -83,6 +89,9 @@ final class ScreenView extends AnalyticsProfileData {
   final Map<String, Object?>? parameters;
 
   @override
+  String get title => screenName;
+
+  @override
   String beautifyContentForCopy() {
     String? parametersString;
     if (parameters != null) {
@@ -107,6 +116,9 @@ final class GlobalParameters extends AnalyticsProfileData {
   final Map<String, Object?> parameters;
 
   @override
+  String get title => parameters.toString();
+
+  @override
   String beautifyContentForCopy() {
     String parametersString;
     try {
@@ -128,6 +140,9 @@ final class UserId extends AnalyticsProfileData {
   final String? userId;
 
   @override
+  String get title => userId.toString();
+
+  @override
   String beautifyContentForCopy() {
     return '${loggedAt.toIso8601String()}\nuser_id - $userId';
   }
@@ -143,6 +158,9 @@ final class UserProperty extends AnalyticsProfileData {
 
   final String name;
   final Object? value;
+
+  @override
+  String get title => '$name=$value';
 
   @override
   String beautifyContentForCopy() {

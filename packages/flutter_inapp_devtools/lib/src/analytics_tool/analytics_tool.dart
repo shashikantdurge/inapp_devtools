@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_inapp_devtools/flutter_inapp_devtools.dart';
 import 'package:intl/intl.dart';
 
-import 'analytics_profile_data.dart';
+import '../common_widgets/devtools_filter_bar.dart';
+import '../common_widgets/devtools_list_search_bar.dart';
+import 'analytics_filter.dart';
+import 'analytics_title.dart';
 
 const _kAnalyticsItemHeight = 36.0;
 const _kAnalyticsParamsHeight = 120.0;
@@ -59,9 +63,17 @@ const _flexSinglePartValue = 2 / (_denominator + _numerator);
 /// See also:
 /// * [InAppDevTools] — host widget and tool registration.
 /// * [AnalyticsProfiler] — API used to record entries.
+/// * [AnalyticsProfileDataFilter] — list filtering.
 class AnalyticsTool extends StatefulWidget with InAppDevToolsItem {
   /// Creates the Analytics devtools panel.
-  const AnalyticsTool({super.key});
+  const AnalyticsTool({super.key, this.initialFilters = const []});
+
+  /// Filters offered in addition to the built-in type filters.
+  ///
+  /// Those with [AnalyticsProfileDataFilter.enabled] are selected initially;
+  /// after that the user's choice is kept. A filter with the same group and
+  /// label as a built-in one replaces it.
+  final List<AnalyticsProfileDataFilter> initialFilters;
 
   @override
   String get label => 'Analytics';
@@ -86,16 +98,98 @@ class AnalyticsTool extends StatefulWidget with InAppDevToolsItem {
 
 class _AnalyticsToolState extends State<AnalyticsTool>
     with PlayPauseBuilderMixin<AnalyticsTool> {
-  late final Stream<List<AnalyticsProfileData>> _itemsStream;
+  bool showFiltersControls = false;
+  bool showSearchBar = false;
+  String _searchQuery = '';
+  final FocusNode _searchFocusNode = FocusNode();
+  late ToolStateNotifier _toolStateNotifier;
+  late AnalyticsFilterSelection _filterSelection;
+  bool _hasRestoredState = false;
 
   @override
   void initState() {
     super.initState();
-    _itemsStream = AnalyticsProfiler.instance.getProfileDataStream();
+    _filterSelection = AnalyticsFilterSelection.initial(_availableFilters);
   }
 
-  List<AnalyticsProfileData> _getItems() {
-    return AnalyticsProfiler.instance.getProfileData() ?? [];
+  /// Lists entries whose title contains the search query, ignoring case.
+  AnalyticsProfileDataFilter? get _searchFilter {
+    if (_searchQuery.isEmpty) return null;
+    final query = _searchQuery.toLowerCase();
+    return AnalyticsProfileDataFilter.custom(
+      label: 'Search',
+      enabled: false,
+      predicate: (data) => analyticsTitleLowerCase(data).contains(query),
+    );
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      showSearchBar = !showSearchBar;
+      if (showSearchBar) showFiltersControls = false;
+    });
+    if (showSearchBar) _searchFocusNode.requestFocus();
+  }
+
+  void _toggleFilters() {
+    setState(() {
+      showFiltersControls = !showFiltersControls;
+      if (showFiltersControls) showSearchBar = false;
+    });
+  }
+
+  void _closeSearch() {
+    _searchFocusNode.unfocus();
+    setState(() {
+      showSearchBar = false;
+      _searchQuery = '';
+    });
+  }
+
+  List<AnalyticsProfileDataFilter> get _availableFilters => [
+    ...defaultAnalyticsFilters,
+    ...widget.initialFilters,
+  ];
+
+  void _onFilterToggled(AnalyticsProfileDataFilter filter) {
+    setState(() {
+      _filterSelection = _filterSelection.toggle(filter);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant AnalyticsTool oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selection = _filterSelection.withFilters(_availableFilters);
+    // Host rebuilds usually pass equivalent filters in a new list. Keeping the
+    // selection then avoids resetting the entry list.
+    if (!selection.hasSameFilters(_filterSelection)) {
+      _filterSelection = selection;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _toolStateNotifier = InAppDevTools.toolStateNotifier(context);
+    // Restore once; later dependency changes must not undo newer choices.
+    if (_hasRestoredState) return;
+    _hasRestoredState = true;
+    if (_toolStateNotifier.get<_AnalyticsToolState>() case final savedState?) {
+      showFiltersControls = savedState.showFiltersControls;
+      showSearchBar = savedState.showSearchBar;
+      _searchQuery = savedState._searchQuery;
+      _filterSelection = savedState._filterSelection.withFilters(
+        _availableFilters,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchFocusNode.dispose();
+    _toolStateNotifier.set(this, notify: false);
+    super.dispose();
   }
 
   @override
@@ -109,25 +203,168 @@ class _AnalyticsToolState extends State<AnalyticsTool>
             icon: const Icon(Icons.delete_outline),
           ),
           buildPlayPauseButton(),
+          IconButton(
+            tooltip: showSearchBar ? 'Hide search' : 'Search analytics',
+            onPressed: _toggleSearch,
+            icon: Badge(
+              isLabelVisible: _searchQuery.isNotEmpty,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.search),
+            ),
+          ),
+          IconButton(
+            tooltip: showFiltersControls ? 'Hide filters' : 'Show filters',
+            onPressed: _toggleFilters,
+            icon: Badge(
+              isLabelVisible: _filterSelection.hasSelection,
+              smallSize: 4,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              child: const Icon(Icons.filter_list),
+            ),
+          ),
         ],
       ),
-      body: InAppDevToolsScrollView<AnalyticsProfileData>(
-        padding: EdgeInsets.only(bottom: 16),
-        getItems: _getItems,
-        itemsStream: _itemsStream,
-        pause: !isPaused,
+      body: _AnalyticsListView(
+        filterSelection: _filterSelection,
+        onFilterToggled: _onFilterToggled,
+        showFilterControls: showFiltersControls,
+        showSearchBar: showSearchBar,
+        searchQuery: _searchQuery,
+        searchFilter: _searchFilter,
+        searchFocusNode: _searchFocusNode,
+        onSearchChanged: (query) => setState(() => _searchQuery = query),
+        onSearchClosed: _closeSearch,
+        isPaused: isPaused,
         onHiddenItemsCountChanged: setHiddenItemsCount,
-        separatorBuilder: (context, index, animation) {
-          return const SizedBox.shrink();
-        },
-        itemBuilder: (context, itemInfo) {
-          return _AnalyticsProfileWidget(
-            key: ValueKey(itemInfo.item),
-            profileData: itemInfo.item,
-            hideBottomDivider: itemInfo.isLast,
-          );
-        },
       ),
+    );
+  }
+}
+
+class _AnalyticsListView extends StatefulWidget {
+  const _AnalyticsListView({
+    required this.filterSelection,
+    required this.isPaused,
+    required this.onHiddenItemsCountChanged,
+    required this.onFilterToggled,
+    required this.showSearchBar,
+    required this.searchQuery,
+    required this.searchFocusNode,
+    required this.onSearchChanged,
+    required this.onSearchClosed,
+    this.searchFilter,
+    this.showFilterControls = false,
+  });
+
+  final bool showFilterControls;
+  final bool showSearchBar;
+  final String searchQuery;
+  final AnalyticsProfileDataFilter? searchFilter;
+  final FocusNode searchFocusNode;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClosed;
+  final AnalyticsFilterSelection filterSelection;
+  final ValueChanged<AnalyticsProfileDataFilter> onFilterToggled;
+  final bool isPaused;
+  final ValueChanged<int> onHiddenItemsCountChanged;
+
+  @override
+  State<_AnalyticsListView> createState() => _AnalyticsListViewState();
+}
+
+class _AnalyticsListViewState extends State<_AnalyticsListView> {
+  late final Stream<List<AnalyticsProfileData>> _filteredStream;
+  StreamSubscription<List<AnalyticsProfileData>>? _matchCountSubscription;
+  int _matchCount = 0;
+  bool _isListening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _filteredStream = AnalyticsProfiler.instance.getProfileDataStream().map(
+      _filterProfileData,
+    );
+    _matchCount = _getItems().length;
+    // The list updates itself from the stream. The search bar needs the count.
+    // The current value is delivered immediately, before the first build.
+    _matchCountSubscription = _filteredStream.listen((items) {
+      _matchCount = items.length;
+      if (_isListening && mounted) setState(() {});
+    });
+    _isListening = true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnalyticsListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _matchCount = _getItems().length;
+  }
+
+  @override
+  void dispose() {
+    _matchCountSubscription?.cancel();
+    super.dispose();
+  }
+
+  List<AnalyticsProfileData> _filterProfileData(
+    List<AnalyticsProfileData> data,
+  ) {
+    return data.where((item) {
+      if (!widget.filterSelection.matches(item)) return false;
+      return widget.searchFilter?.matches(item) ?? true;
+    }).toList();
+  }
+
+  List<AnalyticsProfileData> _getItems() {
+    return _filterProfileData(
+      AnalyticsProfiler.instance.getProfileData() ?? [],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        if (widget.showSearchBar)
+          DevToolsListSearchBar(
+            query: widget.searchQuery,
+            matchCount: _matchCount,
+            focusNode: widget.searchFocusNode,
+            onChanged: widget.onSearchChanged,
+            onClose: widget.onSearchClosed,
+            singularNoun: 'entry',
+            pluralNoun: 'entries',
+          )
+        else if (widget.showFilterControls)
+          DevToolsFilterBar<AnalyticsProfileDataFilter>(
+            filters: widget.filterSelection.filters,
+            isSelected: widget.filterSelection.isSelected,
+            onToggle: widget.onFilterToggled,
+            labelOf: (filter) => filter.label,
+            groupOf: (filter) => filter.group,
+          ),
+        Expanded(
+          child: InAppDevToolsScrollView<AnalyticsProfileData>(
+            key: ObjectKey((widget.filterSelection, widget.searchQuery)),
+            padding: const EdgeInsets.only(bottom: 16),
+            getItems: _getItems,
+            itemsStream: _filteredStream,
+            pause: !widget.isPaused,
+            onHiddenItemsCountChanged: widget.onHiddenItemsCountChanged,
+            separatorBuilder: (context, index, animation) {
+              return const SizedBox.shrink();
+            },
+            itemBuilder: (context, itemInfo) {
+              return _AnalyticsProfileWidget(
+                key: ValueKey(itemInfo.item),
+                profileData: itemInfo.item,
+                hideBottomDivider: itemInfo.isLast,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -266,31 +503,27 @@ class _AnalyticsProfileWidgetState extends State<_AnalyticsProfileWidget> {
     final data = widget.profileData;
     final bgColor = Theme.of(context).scaffoldBackgroundColor;
     IconData iconData;
+    title = analyticsTitle(data);
     switch (data) {
       case Event():
-        title = data.name;
-        titleForCopy = data.name;
+        titleForCopy = title;
         color = accentEvent;
         iconData = Icons.touch_app;
         break;
       case ScreenView():
-        title = data.screenName;
-        titleForCopy = data.screenName;
+        titleForCopy = title;
         color = accentScreen;
         iconData = Icons.smartphone;
         break;
       case GlobalParameters():
-        title = data.parameters.toString();
         color = accentGlobal;
         iconData = Icons.public;
         break;
       case UserId():
-        title = data.userId.toString();
         color = accentUserId;
         iconData = Icons.person;
         break;
       case UserProperty():
-        title = "${data.name}=${data.value}";
         color = accentUserProp;
         iconData = Icons.badge;
         break;
